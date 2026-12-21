@@ -1,0 +1,11 @@
+{
+  "--install` from a sites folder (dev, test, sandboxes, demos):": "--install` من مجلد مواقع (dev وtest وsandboxes وdemos):",
+  "` says what the site is; `--rebuild` takes the build out of its image again,": "` يعرض ما هو الموقع؛ و`--rebuild` يأخذ البناء من صورته من جديد،",
+  "` sets up webship-js with the Excalidraw step pack; `--run` runs the suite.": "` يُعدّ webship-js مع حزمة خطوات Excalidraw؛ و`--run` يشغّل مجموعة الاختبارات.",
+  "`bash cmd-excalidraw-project.sh": "`bash cmd-excalidraw-project.sh",
+  "`bash cmd-tools-excalidraw-cli.sh": "`bash cmd-tools-excalidraw-cli.sh",
+  "`bash cmd-tools-testing.sh": "`bash cmd-tools-testing.sh",
+  "in a DDEV project of type php with no database (the web container capped at 256 MB), served at https://": "في مشروع DDEV من النوع php بلا قاعدة بيانات (حاوية الويب محدودة بـ 256 MB)، يُقدَّم على https://",
+  "Excalidraw": "Excalidraw",
+  "A builder for whiteboard sites (the official build, self-contained, no collaboration server), and the tools of its container": "منشئ لمواقع السبورة البيضاء (البناء الرسمي، مكتفٍ بذاته، بلا خادم تعاون)، وأدوات حاويته"
+}
