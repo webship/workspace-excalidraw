@@ -96,16 +96,12 @@ function excalidraw_fetch_site_scripts() {
   [ -f "${dir}/localize-build.js" ] || { echo "The step pack ${EXCALIDRAW_STEPS_PACKAGE} has no site/localize-build.js." ; return 1 ; } ;
 }
 
-# The official build out of its image into public/: the image is pulled (with retries: it is about 95 MB), a
-# container is created but never started, and its /usr/share/nginx/html is copied out.
+# The official build out of its image into public/: the image is pulled (about 95 MB; Docker itself tries a layer
+# again when its download fails), a container is created but never started, and its /usr/share/nginx/html is copied
+# out.
 function excalidraw_copy_build() {
-  local project_path="$1" image="$2" container="" attempt ;
-  for attempt in 1 2 3 4 5 ; do
-    docker pull -q "${image}" < /dev/null > /dev/null && break ;
-    [ "${attempt}" = 5 ] && { echo "The image ${image} could not be pulled." ; return 1 ; } ;
-    echo "Pulling ${image} again (try ${attempt} of 5 failed)." ;
-    sleep 10 ;
-  done
+  local project_path="$1" image="$2" container="" ;
+  docker pull -q "${image}" < /dev/null > /dev/null || { echo "The image ${image} could not be pulled." ; return 1 ; } ;
   container="$(docker create "${image}" < /dev/null)" || return 1 ;
   rm -rf "${project_path}/public" "${project_path}/public.tmp" ;
   if ! docker cp "${container}:/usr/share/nginx/html" "${project_path}/public.tmp" < /dev/null > /dev/null ; then
@@ -123,16 +119,41 @@ function excalidraw_localize() {
   excalidraw_is_localized "$1" || { echo "The build still names an outside host." ; return 1 ; } ;
 }
 
-# Wait until the web container serves the whiteboard's page.
-function excalidraw_wait() {
-  local attempt ;
-  for attempt in $(seq 1 60) ; do
-    if ddev exec "curl -fsS http://127.0.0.1/ | grep -q 'id=\"root\"'" < /dev/null > /dev/null 2>&1 ; then
-      return 0 ;
+# One ddev config, start, restart or delete at a time on this machine: each one can recreate DDEV's shared router, and two at
+# once can leave it removed, taking every *.ddev.site address down. The lock is the one the dashboard and the core's
+# ddev wrapper hold (WORKSPACE_DDEV_LOCK names another file); a caller that holds it already says so with
+# DDEV_ROUTER_LOCK_HELD, and then it is not taken again. The wait for it is plugin_excalidraw_lock_wait seconds
+# (core/config/plugin.excalidraw.settings.yml, 1800 by default). With no flock on the machine the command runs as before.
+function excalidraw_ddev_locked() {
+  local lock="${WORKSPACE_DDEV_LOCK:-${WORKSPACE_ROOT}/.ddev-router.lock}" wait="${plugin_excalidraw_lock_wait:-1800}" fd rc ;
+  [[ "${wait}" =~ ^[0-9]+$ ]] || wait=1800 ;
+  if [ -n "${DDEV_ROUTER_LOCK_HELD:-}" ] || ! command -v flock > /dev/null 2>&1 || ! { exec {fd}>> "${lock}" ; } 2> /dev/null ; then
+    "$@" ;
+    return $? ;
+  fi
+  if ! flock -x -n "${fd}" ; then
+    echo "Waiting for another ddev config or start on this machine to finish (${lock})." ;
+    if ! flock -x -w "${wait}" "${fd}" ; then
+      exec {fd}>&- ;
+      echo "The ddev lock ${lock} was not free after ${wait} s." ;
+      return 1 ;
     fi
-    sleep 2 ;
-  done
-  echo "The site did not answer; the last lines of the web container:" ;
+  fi
+  ( exec {fd}>&- ; export DDEV_ROUTER_LOCK_HELD=1 ; "$@" ) ;
+  rc=$? ;
+  exec {fd}>&- ;
+  return ${rc} ;
+}
+
+# Wait until the web container serves the whiteboard's page: curl asks again every two seconds until it answers, for
+# up to plugin_excalidraw_wait seconds (core/config/plugin.excalidraw.settings.yml, 120 by default).
+function excalidraw_wait() {
+  local limit="${plugin_excalidraw_wait:-120}" ;
+  [[ "${limit}" =~ ^[1-9][0-9]*$ ]] || limit=120 ;
+  if ddev exec "curl -fsS --retry ${limit} --retry-delay 2 --retry-all-errors --retry-max-time ${limit} --max-time 10 http://127.0.0.1/ | grep -q 'id=\"root\"'" < /dev/null > /dev/null 2>&1 ; then
+    return 0 ;
+  fi
+  echo "The site did not answer within ${limit} s; the last lines of the web container:" ;
   ddev logs -s web --tail 40 < /dev/null 2>&1 | tail -40 ;
   return 1 ;
 }
@@ -158,19 +179,19 @@ function excalidraw_build() {
 
   cd ${WORKSPACE_ROOT}/${doc_name} || exit 1 ;
 
-  drop_database ;
+  excalidraw_ddev_locked drop_database ;
   rm -rf "${PROJECT_NAME}" ;
   mkdir -p "${PROJECT_NAME}" ;
   cd "${project_path}" || exit 1 ;
 
   # Plain files served by nginx, with no database container.
-  ddev config --project-type=php --webserver-type=nginx-fpm --docroot=public --project-name=${PROJECT_NAME} \
+  excalidraw_ddev_locked ddev config --project-type=php --webserver-type=nginx-fpm --docroot=public --project-name=${PROJECT_NAME} \
     --omit-containers=db --nodejs-version=$(ddev_nodejs_version) < /dev/null || exit 1 ;
   excalidraw_write_ddev_config "${project_path}" "${image}" || exit 1 ;
 
   echo "Taking the whiteboard's build out of ${image}." ;
   excalidraw_copy_build "${project_path}" "${image}" || { echo "The build could not be taken out of ${image}." ; exit 1 ; } ;
-  ddev_up start -y || exit 1 ;
+  excalidraw_ddev_locked ddev_up start -y < /dev/null || exit 1 ;
 
   excalidraw_fetch_site_scripts "${project_path}" || { echo "The site scripts could not be fetched from ${EXCALIDRAW_STEPS_PACKAGE}." ; exit 1 ; } ;
   excalidraw_localize "${project_path}" || exit 1 ;
@@ -212,7 +233,7 @@ function excalidraw_cli_tool() {
   excalidraw_enter_project || exit 1 ;
 
   if ! ddev describe -j 2>/dev/null | grep -q '"status":"running"' ; then
-    ddev start -y < /dev/null || exit 1 ;
+    excalidraw_ddev_locked ddev start -y < /dev/null || exit 1 ;
   fi
 
   local image ;
