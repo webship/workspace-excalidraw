@@ -119,7 +119,7 @@ function excalidraw_localize() {
   excalidraw_is_localized "$1" || { echo "The build still names an outside host." ; return 1 ; } ;
 }
 
-# One ddev config, start or restart at a time on this machine: each one can recreate DDEV's shared router, and two at
+# One ddev config, start, restart or delete at a time on this machine: each one can recreate DDEV's shared router, and two at
 # once can leave it removed, taking every *.ddev.site address down. The lock is the one the dashboard and the core's
 # ddev wrapper hold (WORKSPACE_DDEV_LOCK names another file); a caller that holds it already says so with
 # DDEV_ROUTER_LOCK_HELD, and then it is not taken again. The wait for it is plugin_excalidraw_lock_wait seconds
@@ -179,7 +179,7 @@ function excalidraw_build() {
 
   cd ${WORKSPACE_ROOT}/${doc_name} || exit 1 ;
 
-  drop_database ;
+  excalidraw_ddev_locked drop_database ;
   rm -rf "${PROJECT_NAME}" ;
   mkdir -p "${PROJECT_NAME}" ;
   cd "${project_path}" || exit 1 ;

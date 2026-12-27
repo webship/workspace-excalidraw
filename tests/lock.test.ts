@@ -48,7 +48,7 @@ test('a caller that holds the lock already is not made to wait for itself', () =
   assert.strictEqual(out.stdout.trim(), 'ran');
 });
 
-test('every ddev config, start and restart of the builder and its tools goes through the lock, and nothing sleeps', () => {
+test('every ddev config, start, restart and delete of the builder and its tools goes through the lock, and nothing sleeps', () => {
   for (const dir of ['scripts', 'commands']) {
     for (const f of fs.readdirSync(path.join(PKG, dir), { recursive: true }) as string[]) {
       const file = path.join(PKG, dir, f);
@@ -57,8 +57,8 @@ test('every ddev config, start and restart of the builder and its tools goes thr
       for (const [i, line] of src.split('\n').entries()) {
         if (/^\s*#/.test(line)) continue;
         assert.doesNotMatch(line, /\bsleep\b/, `${dir}/${f}:${i + 1} sleeps`);
-        if (/(^|[;&|(]\s*|\s)(ddev (config|start|restart)\b|ddev_up )/.test(line) && !/echo |\(ddev start in /.test(line)) {
-          assert.match(line, /excalidraw_ddev_locked (ddev|ddev_up) /, `${dir}/${f}:${i + 1} runs ddev without the lock`);
+        if (/(^|[;&|(]\s*|\s)(ddev (config|start|restart|delete)\b|ddev_up |drop_database\b)/.test(line) && !/echo |\(ddev start in |^\s*function /.test(line)) {
+          assert.match(line, /excalidraw_ddev_locked (ddev |ddev_up |drop_database\b)/, `${dir}/${f}:${i + 1} runs ddev without the lock`);
         }
       }
     }
